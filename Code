@@ -1,0 +1,82 @@
+Celesta for CODEX:
+library(Rmixmod,lib.loc="/oak/stanford/scg/lab_joewu/LiuYu/SingleRnaseq/Lu01222023/00_fastq/Analysis/Kidney_Reference/CODEX/20240320/package/Rmixmod")
+library(devtools)
+load_all("/oak/stanford/scg/lab_joewu/LiuYu/SingleRnaseq/Lu01222023/00_fastq/Analysis/Kidney_Reference/CODEX/20240320/package")
+library(CELESTA)
+library(spdep)
+library(ggplot2)
+library(reshape2)
+library(zeallot)
+
+#dat <- read.csv("ct/s515_c002_Scan1-001.qptiff_job2605Levi-Hiplex_5-1-24_object_results.csv",header = T)
+#dat <- dat[,c(9,10,18,19,20,21,75,79,83,87,92,96,100,104,109,114,118,122,127,132,136,140,144,148,152,156,160,164,168,173,177,181,186,191,195,199,203,207,211,216,220,224,228,232,237,241,245,250,257,261,265,269,273,277,281,285)]
+
+#colnames(dat)<-c("X","Y","XMin","XMax","YMin","YMax","TIGIT","CD31","CD4","CD44","HLA.A","CD40","ECad","CD20","CD68","CD45RO","aSMA","CD66","IFNg","CD45","Podoplanin","Vimentin","CD11c","CD34","Keratin8.18","IDO1","CD8","Caveolin1","FoxP3","CD21","CD79a","HLA.DR","HLA.E","EpCAM","PCNA","Gal3","CollagenIV","CD14","PDL1","VISTA","CD3e","GranzymeB","PD1","Ki67","ICOS","GATA3","LAG3","CD163","BCL2","ATM","TP63","ERa","CD141","CD38","MPO","CD39")
+#write.table(dat,file="dis1_exp.txt",sep='\t',quote=F,row.names=F)
+
+
+
+dat <- read.csv("ct/s515_c002_Scan1-001.qptiff_job2614Levi-Hiplex_5-1-24_object_results.csv",header = T)
+
+dat <- dat[,c(9,10,18,19,20,21,79,148,191,118,136,132,220,104,144,250,109,122,277,160,83,114,168)]
+
+colnames(dat)<-c("X","Y","XMin","XMax","YMin","YMax","CD31","CD34","EpCAM","aSMA","Podoplanin","CD45","CD3e","CD20","CD11c","CD163","CD68","CD66","CD38","CD8","CD4","CD45RO","FoxP3")
+
+dat$X<-round((dat$XMin+dat$XMax)/2)
+dat$Y<-round((dat$YMin+dat$YMax)/2)
+dat <- dat[,c(-3,-4,-5,-6)]
+
+prior_marker_info<-read.table("./type.txt",header = T,sep='\t')
+prior_marker_info<-prior_marker_info[,-6]
+
+colnames(prior_marker_info)<-c("","Lineage_level","CD31","CD34","EpCAM","aSMA","Podoplanin","CD45","CD3e","CD20","CD11c","CD163","CD68","CD66","CD38","CD8","CD4","CD45RO","FoxP3")
+imaging_data<-dat
+CelestaObj <- CreateCelestaObject(project_title = "project_title",prior_marker_info,dat)
+CelestaObj <- FilterCells(CelestaObj,high_marker_threshold=0.9, low_marker_threshold=0.5)
+#CelestaObj <- AssignCells(CelestaObj,max_iteration=10,cell_change_threshold=0.01,
+#                          high_expression_threshold_anchor=high_marker_threshold_anchor,
+#                          low_expression_threshold_anchor=low_marker_threshold_anchor,
+#                          high_expression_threshold_index=high_marker_threshold_iteration,
+#                          low_expression_threshold_index=low_marker_threshold_iteration)
+CelestaObj <- AssignCells(CelestaObj,max_iteration=10,cell_change_threshold=0.01,
+                          high_expression_threshold_anchor=c(0.6,0.8,0.8,0.95,0.65,0.7,0.95,0.95,1,0.7,0.7,0.7,0.8,0.8,0.9,0.9),
+                          low_expression_threshold_anchor=low_marker_threshold_anchor,
+                          high_expression_threshold_index=c(0.5,0.8,0.5,0.95,0.65,0.5,0.95,0.95,1,0.6,0.6,0.7,0.7,0.7,0.7,0.9),
+                          low_expression_threshold_index=low_marker_threshold_iteration)
+
+pdf("Celltype_ct6_TestCutoffv1_05192024.pdf")
+PlotCellsAnyCombination(cell_type_assignment_to_plot=CelestaObj@final_cell_type_assignment[,(CelestaObj@total_rounds+1)],
+                        coords = CelestaObj@coords,
+                        prior_info = prior_marker_info,
+                        cell_number_to_use=c(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16),
+                        test_size=1,cell_type_colors=c("#FF8000","#00FF00","#FFFF00","#A52A2A","#FF00FF","#8dd3c7","#00FFFF","#FF0000","#FFFFFF","#0000FF","#bebada","#FFC0CB","#fb8072","#80b1d3","#fccde5","#bc80bd"))
+
+dev.off()
+
+
+
+
+
+Monocle trajectory:
+library(monocle)
+library(Seurat)
+library(ggplot2)
+pbmc <- readRDS("PODOandFIB.rds")
+data = as(as.matrix(pbmc@assays$RNA@data), "sparseMatrix")
+pd = new("AnnotatedDataFrame", data = pbmc@meta.data)
+fData = data.frame(gene_short_name = row.names(data), row.names = row.names(data))
+fd = new("AnnotatedDataFrame", data = fData)
+clustered_pbmc_monocle = newCellDataSet(data, phenoData = pd, featureData = fd,
+         lowerDetectionLimit = 0, expressionFamily = negbinomial.size())
+clustered_pbmc_monocle <- estimateSizeFactors(clustered_pbmc_monocle)
+clustered_pbmc_monocle <- estimateDispersions(clustered_pbmc_monocle, parallel = T)
+disp_table <- dispersionTable(clustered_pbmc_monocle)
+unsup_clustering_genes <- subset(disp_table, mean_expression >= 0.1)
+Mono.cds <- setOrderingFilter(clustered_pbmc_monocle, unsup_clustering_genes$gene_id)
+Mono.cds <- reduceDimension(
+  Mono.cds,
+  max_components = 2,
+  method = 'DDRTree')
+Mono.cds <- orderCells(Mono.cds)
+saveRDS(Mono.cds,file="Pseudotime_PODOandFIB.rds")
+
